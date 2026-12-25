@@ -38,8 +38,12 @@ struct RuntimeInfo {
 }
 
 fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let directory = app.path().app_config_dir().map_err(|_| "Could not resolve the application settings directory")?;
-    fs::create_dir_all(&directory).map_err(|_| "Could not create the application settings directory")?;
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "Could not resolve the application settings directory")?;
+    fs::create_dir_all(&directory)
+        .map_err(|_| "Could not create the application settings directory")?;
     Ok(directory.join("preferences.json"))
 }
 
