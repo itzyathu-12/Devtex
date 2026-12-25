@@ -145,6 +145,21 @@ pub fn set_remote(root: &Path, name: &str, url: &str) -> io::Result<()> {
     if exists { run(&root, &["remote", "set-url", name, url])?; } else { run(&root, &["remote", "add", name, url])?; }
     Ok(())
 }
+pub fn sync_action(root: &Path, action: &str) -> io::Result<()> {
+    let root = require_repo(root)?;
+    match action {
+        "fetch" => { run(&root, &["fetch", "--prune"])?; }
+        "pull" => { run(&root, &["pull", "--ff-only"])?; }
+        "push" => { run(&root, &["push"])?; }
+        _ => return Err(error("Unsupported Git sync action")),
+    }
+    Ok(())
+}
+pub fn create_branch(root: &Path, branch: &str) -> io::Result<()> {
+    if branch.is_empty() || branch.len() > 200 || branch.starts_with('-') || branch.contains(['\\n','\\r','\\0']) { return Err(error("Invalid branch name")); }
+    let root = require_repo(root)?;
+    run(&root, &["switch", "-c", branch])?; Ok(())
+}
 pub fn sync(root: &Path) -> io::Result<()> {
     let root = require_repo(root)?;
     run(&root, &["fetch", "--prune"])?;
