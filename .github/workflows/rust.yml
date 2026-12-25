@@ -1,4 +1,4 @@
-name: Rust workspace
+name: Rust and Tauri validation
 on:
   push:
     branches: [main]
@@ -6,21 +6,21 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
-      - "devtex-desktop/src-tauri/**"
-      - "Devtex-IDE/src-tauri/**"
+      - "devtex-desktop/**"
+      - "Devtex-IDE/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
-      - "devtex-desktop/src-tauri/**"
-      - "Devtex-IDE/src-tauri/**"
+      - "devtex-desktop/**"
+      - "Devtex-IDE/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 jobs:
-  check:
-    name: Check and test (${{ matrix.os }})
+  rust:
+    name: Rust workspace (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -37,7 +37,31 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Check workspace
         run: cargo check --workspace
       - name: Run tests
         run: cargo test --workspace
+
+  tauri-frontends:
+    name: Tauri frontend (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [devtex-desktop, Devtex-IDE]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts
+      - name: Build preserved renderer for Tauri
+        run: npm run tauri:build:ui
