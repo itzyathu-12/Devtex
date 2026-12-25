@@ -1,12 +1,141 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use devtex_core::{
-    git, inspect_workspace, list_directory, resolve_inside, ProjectEntry, WorkspaceInfo,
+    git,
+    inspect_workspace,
+    list_directory,
+    resolve_inside,
+    settings::{self, AppPreferences, WorkspaceProject},
+    ProjectEntry,
+    WorkspaceInfo,
 };
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
-use tauri::State;
+use serde::Serialize;
+use std::{
+    collections::hash_map::DefaultHasher,
+    env, fs,
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 struct ActiveWorkspace(Mutex<Option<PathBuf>>);
+struct SettingsLock(Mutex<()>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeInfo {
+    app_version: &'static str,
+    electron_version: &'static str,
+    chromium_version: &'static str,
+    node_version: &'static str,
+    environment: &'static str,
+    supabase_url_status: &'static str,
+    supabase_publishable_key_status: &'static str,
+    github_oauth_client_status: &'static str,
+}
+
+fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let directory = app.path().app_config_dir().map_err(|_| "Could not resolve the application settings directory")?;
+    fs::create_dir_all(&directory).map_err(|_| "Could not create the application settings directory")?;
+    Ok(directory.join("preferences.json"))
+}
+
+fn configuration_status(name: &str) -> &'static str {
+    match env::var(name) {
+        Ok(value) if value.trim().is_empty() => "empty",
+        Ok(_) => "configured",
+        Err(_) => "missing",
+    }
+}
+
+#[tauri::command]
+fn get_preferences(app: tauri::AppHandle) -> Result<AppPreferences, String> {
+    settings::load_preferences(&settings_file(&app)?).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_preferences(
+    app: tauri::AppHandle,
+    preferences: AppPreferences,
+    lock: State<'_, SettingsLock>,
+) -> Result<AppPreferences, String> {
+    let _guard = lock.0.lock().map_err(|_| "Settings are busy".to_owned())?;
+    settings::save_preferences(&settings_file(&app)?, &preferences)
+        .map_err(|error| error.to_string())?;
+    Ok(preferences)
+}
+
+#[tauri::command]
+fn get_projects(app: tauri::AppHandle) -> Result<Vec<WorkspaceProject>, String> {
+    Ok(settings::load_preferences(&settings_file(&app)?)
+        .map_err(|error| error.to_string())?.projects)
+}
+
+#[tauri::command]
+fn choose_and_add_project(
+    app: tauri::AppHandle,
+    lock: State<'_, SettingsLock>,
+) -> Result<Option<Vec<WorkspaceProject>>, String> {
+    let Some(selected) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let selected = selected.into_path().map_err(|error| error.to_string())?;
+    let info = inspect_workspace(selected).map_err(|error| error.to_string())?;
+    let _guard = lock.0.lock().map_err(|_| "Settings are busy".to_owned())?;
+    let path = settings_file(&app)?;
+    let mut preferences = settings::load_preferences(&path).map_err(|error| error.to_string())?;
+    let mut hasher = DefaultHasher::new();
+    info.root.hash(&mut hasher);
+    SystemTime::now().hash(&mut hasher);
+    let project = WorkspaceProject {
+        id: format!("project-{:016x}", hasher.finish()),
+        name: info.name,
+        path: info.root.to_string_lossy().into_owned(),
+        added_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .to_string(),
+    };
+    preferences.projects.retain(|item| item.path != project.path);
+    preferences.projects.insert(0, project);
+    settings::save_preferences(&path, &preferences).map_err(|error| error.to_string())?;
+    Ok(Some(preferences.projects))
+}
+
+#[tauri::command]
+fn remove_project(
+    app: tauri::AppHandle,
+    id: String,
+    lock: State<'_, SettingsLock>,
+) -> Result<Vec<WorkspaceProject>, String> {
+    if id.trim().is_empty() || id.len() > 256 {
+        return Err("Invalid project identifier".into());
+    }
+    let _guard = lock.0.lock().map_err(|_| "Settings are busy".to_owned())?;
+    let path = settings_file(&app)?;
+    let mut preferences = settings::load_preferences(&path).map_err(|error| error.to_string())?;
+    preferences.projects.retain(|project| project.id != id);
+    settings::save_preferences(&path, &preferences).map_err(|error| error.to_string())?;
+    Ok(preferences.projects)
+}
+
+#[tauri::command]
+fn get_runtime_info() -> RuntimeInfo {
+    RuntimeInfo {
+        app_version: devtex_core::VERSION,
+        electron_version: "Tauri 2",
+        chromium_version: "System WebView",
+        node_version: "Rust",
+        environment: if cfg!(debug_assertions) { "development" } else { "production" },
+        supabase_url_status: configuration_status("VITE_SUPABASE_URL"),
+        supabase_publishable_key_status: configuration_status("VITE_SUPABASE_PUBLISHABLE_KEY"),
+        github_oauth_client_status: configuration_status("GITHUB_OAUTH_CLIENT_ID"),
+    }
+}
 
 fn active_project_path(
     requested: &str,
@@ -220,9 +349,12 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ActiveWorkspace(Mutex::new(None)))
+        .manage(SettingsLock(Mutex::new(())))
         .invoke_handler(tauri::generate_handler![
             runtime_version, inspect_project, project_open, project_root, project_tree,
-            project_read, project_write, project_create, git_status_for_project,
+            project_read, project_write, project_create, get_preferences, save_preferences,
+            get_projects, choose_and_add_project, remove_project, get_runtime_info,
+            git_status_for_project,
             git_diff_for_project, git_stage_files, git_unstage_files, git_commit_changes,
             git_switch_branch, git_sync_repository, git_set_remote, git_initialize_repository
         ])
