@@ -50,17 +50,27 @@ if (tauri) {
       groq: 'Groq',
       openai: 'OpenAI'
     }
+    const credentialState = await invoke<'missing' | 'stored' | 'unreadable'>(
+      'get_ai_credential_state',
+      { provider }
+    ).catch(() => 'unreadable' as const)
+    const platform = navigator.platform || 'unknown'
+    const backend = platform.toLowerCase().includes('win')
+      ? 'Windows Credential Manager'
+      : platform.toLowerCase().includes('mac')
+        ? 'macOS Keychain'
+        : 'Linux Secret Service'
     return {
       provider,
       providerLabel: labels[provider],
-      configured: false,
+      configured: credentialState === 'stored',
       model: preferences.providerModels[provider],
-      credentialState: 'missing',
+      credentialState,
       storageContext: {
-        userDataDirectory: 'OS-managed application data',
-        platform: navigator.platform || 'unknown',
+        userDataDirectory: 'OS-managed credential store',
+        platform,
         packaged: import.meta.env.PROD,
-        backend: 'secure credential service pending'
+        backend
       }
     }
   }
@@ -68,7 +78,7 @@ if (tauri) {
   const credentialFailure = {
     success: false as const,
     category: 'credential' as const,
-    message: 'Secure OS credential storage and the Rust AI request service are not ready. No API key was stored or sent.',
+    message: 'The Rust AI provider request service is not migrated yet. Your saved credential remains in the OS secure store.',
     retryable: false,
     attempts: 0
   }
@@ -168,10 +178,16 @@ if (tauri) {
       await savePreferences(preferences)
       return getAIStatus()
     },
-    saveAIKey: async (_key: string): Promise<GeminiStatus> => {
-      throw unavailable('Secure API-key storage')
+    saveAIKey: async (key: string): Promise<GeminiStatus> => {
+      const preferences = await getPreferences()
+      await invoke<void>('save_ai_key', { provider: preferences.aiProvider, key })
+      return getAIStatus()
     },
-    removeAIKey: getAIStatus,
+    removeAIKey: async (): Promise<GeminiStatus> => {
+      const preferences = await getPreferences()
+      await invoke<void>('remove_ai_key', { provider: preferences.aiProvider })
+      return getAIStatus()
+    },
     setAIModel: async (model: string): Promise<GeminiStatus> => {
       const preferences = await getPreferences()
       const provider = preferences.aiProvider
@@ -180,8 +196,16 @@ if (tauri) {
       await savePreferences(preferences)
       return getAIStatus()
     },
-    testAIConnection: async (): Promise<GeminiTestResult> => credentialFailure,
-    sendAIChat: async (_request: GeminiChatRequest): Promise<GeminiChatResponse> => credentialFailure,
+    testAIConnection: async (): Promise<GeminiTestResult> => ({
+      ...credentialFailure,
+      category: 'request',
+      message: 'The Rust AI provider HTTP service is not migrated yet. No network request was made.'
+    }),
+    sendAIChat: async (_request: GeminiChatRequest): Promise<GeminiChatResponse> => ({
+      ...credentialFailure,
+      category: 'request',
+      message: 'The Rust AI provider HTTP service is not migrated yet. No network request was made.'
+    }),
     readProjectFile: async (request: ProjectFileReadRequest): Promise<ProjectFileReadResult> => {
       try {
         return await invoke<ProjectFileReadResult>('read_project_file', {
