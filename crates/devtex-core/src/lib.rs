@@ -1,6 +1,7 @@
 //! Shared, UI-agnostic functionality used by DEVTEX CLI, Desktop, and IDE.
 
 pub mod git;
+pub mod settings;
 
 use serde::Serialize;
 use std::{
