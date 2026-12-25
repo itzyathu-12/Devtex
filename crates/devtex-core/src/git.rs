@@ -167,8 +167,12 @@ pub fn sync(root: &Path) -> io::Result<()> {
     run(&root, &["push"])?;
     Ok(())
 }
-pub fn initialize(root: &Path) -> io::Result<()> {
+pub fn initialize(root: &Path, branch: Option<&str>) -> io::Result<()> {
     let root = std::fs::canonicalize(root)?;
     if !root.is_dir() { return Err(error("Repository path is not a directory")); }
-    run(&root, &["init"])?; Ok(())
+    if let Some(name) = branch {
+        if name.is_empty() || name.len() > 200 || name.starts_with('-') || name.chars().any(|c| c == '\n' || c == '\r' || c == '\0') { return Err(error("Invalid branch name")); }
+        run(&root, &["init", "-b", name])?;
+    } else { run(&root, &["init"])?; }
+    Ok(())
 }
