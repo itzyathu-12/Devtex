@@ -1,5 +1,5 @@
-import type { GitHubConnectionStatus, GitHubProfile, GitHubRepository, GitHubRepositoryResult } from '../../shared/github'
-import type { GitDiffResult, GitRepositoryState } from '../../shared/git'
+import type { GitHubConnectionStatus, GitHubProfile, GitHubRepository, GitHubRepositoryResult } from '../shared/github'
+import type { GitDiffResult, GitRepositoryState } from '../shared/git'
 import type {
   AIProviderId,
   AppPreferences,
@@ -16,7 +16,7 @@ import type {
   RepoOrganizationApplyRequest,
   RepoOrganizationApplyResult,
   WorkspaceProject
-} from '../../shared/settings'
+} from '../shared/settings'
 
 declare global {
   interface Window {
