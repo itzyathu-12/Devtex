@@ -216,7 +216,7 @@ fn build_body(
             .map(|message| {
                 json!({
                     "role": if message.role == "assistant" { "model" } else { "user" },
-                    "parts": [{ "text": message.text }]
+                    "parts": [{ "text": message.text.as_str() }]
                 })
             })
             .collect();
@@ -241,7 +241,7 @@ fn build_body(
             request_messages.push(json!({ "role": "system", "content": instruction }));
         }
         request_messages.extend(messages.iter().map(|message| {
-            json!({ "role": message.role, "content": message.text })
+            json!({ "role": message.role.as_str(), "content": message.text.as_str() })
         }));
 
         let mut body = json!({
@@ -421,6 +421,8 @@ async fn request_with_retries(
     let client = match Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(REQUEST_TIMEOUT)
+        // Never forward provider credentials to a redirected host.
+        .redirect(reqwest::redirect::Policy::none())
         .build()
     {
         Ok(client) => client,
