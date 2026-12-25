@@ -1,4 +1,5 @@
 use keyring::{Entry, Error as KeyringError};
+use zeroize::Zeroizing;
 
 const SERVICE_NAME: &str = "com.devtex.desktop";
 
@@ -29,32 +30,50 @@ fn valid_secret(value: &str) -> bool {
 pub fn state(provider: &str) -> Result<CredentialState, String> {
     let entry = entry(provider)?;
     match entry.get_password() {
-        Ok(value) if valid_secret(&value) => Ok(CredentialState::Stored),
-        Ok(_) => Ok(CredentialState::Unreadable),
+        Ok(value) => {
+            let value = Zeroizing::new(value);
+            if valid_secret(&value) {
+                Ok(CredentialState::Stored)
+            } else {
+                Ok(CredentialState::Unreadable)
+            }
+        },
         Err(KeyringError::NoEntry) => Ok(CredentialState::Missing),
         Err(_) => Ok(CredentialState::Unreadable),
     }
 }
 
 /// Read a credential only inside the Rust service layer. Never expose it to the renderer.
-pub fn read_secret(provider: &str) -> Result<String, String> {
+pub fn read_secret(provider: &str) -> Result<Zeroizing<String>, String> {
     let entry = entry(provider)?;
     match entry.get_password() {
-        Ok(value) if valid_secret(&value) => Ok(value),
-        Ok(_) => Err("The saved credential is unreadable or has an invalid format.".into()),
+        Ok(value) => {
+            let value = Zeroizing::new(value);
+            if valid_secret(&value) {
+                Ok(value)
+            } else {
+                Err("The saved credential is unreadable or has an invalid format.".into())
+            }
+        },
         Err(KeyringError::NoEntry) => Err("No credential is saved for this provider.".into()),
         Err(_) => Err("The operating-system secure credential store could not read this credential.".into()),
     }
 }
 
-pub fn save_secret(provider: &str, value: &str) -> Result<(), String> {
-    if !valid_secret(value) {
+pub fn save_secret(provider: &str, value: String) -> Result<(), String> {
+    let value = Zeroizing::new(value);
+    if !valid_secret(&value) {
         return Err("Credential format is invalid. Check its length and remove whitespace.".into());
     }
 
     let entry = entry(provider)?;
     match entry.get_password() {
-        Ok(existing) if valid_secret(&existing) => {}
+        Ok(existing) => {
+            let existing = Zeroizing::new(existing);
+            if !valid_secret(&existing) {
+                return Err("The existing credential is unreadable. Remove it before saving a replacement.".into());
+            }
+        }
         Ok(_) => {
             return Err("The existing credential is unreadable. Remove it before saving a replacement.".into());
         }
@@ -64,7 +83,7 @@ pub fn save_secret(provider: &str, value: &str) -> Result<(), String> {
         }
     }
 
-    entry.set_password(value)
+    entry.set_password(&value)
         .map_err(|_| "The credential could not be saved in the operating-system secure store.".to_owned())
 }
 
