@@ -49,6 +49,12 @@ jobs:
       - name: Format check — shared core settings
         run: rustfmt --edition 2021 --check crates/devtex-core/src/settings.rs
         continue-on-error: true
+      - name: Format check — shared core credentials
+        run: rustfmt --edition 2021 --check crates/devtex-core/src/credentials.rs
+        continue-on-error: true
+      - name: Format check — shared core AI
+        run: rustfmt --edition 2021 --check crates/devtex-core/src/ai.rs
+        continue-on-error: true
       - name: Format check — CLI
         run: rustfmt --edition 2021 --check crates/devtex-cli/src/main.rs
         continue-on-error: true
