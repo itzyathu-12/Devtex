@@ -78,7 +78,7 @@ if (tauri) {
   const credentialFailure = {
     success: false as const,
     category: 'credential' as const,
-    message: 'The Rust AI provider request service is not migrated yet. Your saved credential remains in the OS secure store.',
+    message: 'The Rust AI request could not be completed. Your saved credential remains in the OS secure store.',
     retryable: false,
     attempts: 0
   }
@@ -196,16 +196,28 @@ if (tauri) {
       await savePreferences(preferences)
       return getAIStatus()
     },
-    testAIConnection: async (): Promise<GeminiTestResult> => ({
-      ...credentialFailure,
-      category: 'request',
-      message: 'The Rust AI provider HTTP service is not migrated yet. No network request was made.'
-    }),
-    sendAIChat: async (_request: GeminiChatRequest): Promise<GeminiChatResponse> => ({
-      ...credentialFailure,
-      category: 'request',
-      message: 'The Rust AI provider HTTP service is not migrated yet. No network request was made.'
-    }),
+    testAIConnection: async (): Promise<GeminiTestResult> => {
+      try {
+        return await invoke<GeminiTestResult>('test_ai_connection')
+      } catch (error) {
+        return {
+          ...credentialFailure,
+          category: 'request',
+          message: error instanceof Error ? error.message : 'Could not start the AI connection test.'
+        }
+      }
+    },
+    sendAIChat: async (request: GeminiChatRequest): Promise<GeminiChatResponse> => {
+      try {
+        return await invoke<GeminiChatResponse>('send_ai_chat', { request })
+      } catch (error) {
+        return {
+          ...credentialFailure,
+          category: 'request',
+          message: error instanceof Error ? error.message : 'Could not start the AI request.'
+        }
+      }
+    },
     readProjectFile: async (request: ProjectFileReadRequest): Promise<ProjectFileReadResult> => {
       try {
         return await invoke<ProjectFileReadResult>('read_project_file', {
