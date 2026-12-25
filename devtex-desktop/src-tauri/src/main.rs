@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use devtex_core::{
+    credentials::{self, CredentialState},
     git,
     inspect_workspace,
     list_directory,
@@ -178,6 +179,25 @@ fn remove_project(
     preferences.projects.retain(|project| project.id != id);
     settings::save_preferences(&path, &preferences).map_err(|error| error.to_string())?;
     Ok(preferences.projects)
+}
+
+#[tauri::command]
+fn get_ai_credential_state(provider: String) -> Result<String, String> {
+    Ok(match credentials::state(&provider)? {
+        CredentialState::Missing => "missing",
+        CredentialState::Stored => "stored",
+        CredentialState::Unreadable => "unreadable",
+    }.to_owned())
+}
+
+#[tauri::command]
+fn save_ai_key(provider: String, key: String) -> Result<(), String> {
+    credentials::save_secret(&provider, key)
+}
+
+#[tauri::command]
+fn remove_ai_key(provider: String) -> Result<(), String> {
+    credentials::remove_secret(&provider)
 }
 
 #[tauri::command]
@@ -549,6 +569,7 @@ fn main() {
             project_read, project_write, project_create, read_project_file,
             apply_project_file_edit, get_preferences, save_preferences,
             get_projects, choose_and_add_project, remove_project, get_runtime_info,
+            get_ai_credential_state, save_ai_key, remove_ai_key,
             git_status_for_project,
             git_diff_for_project, git_stage_files, git_unstage_files, git_commit_changes,
             git_switch_branch, git_sync_repository, git_set_remote, git_initialize_repository
