@@ -37,7 +37,7 @@ struct ActiveWorkspace(Mutex<Option<PathBuf>>);
 #[tauri::command] fn git_switch_branch(path:String,branch:String,create:Option<bool>)->Result<(),String>{let root=std::path::Path::new(&path);let result=if create.unwrap_or(false){git::create_branch(root,&branch)}else{git::switch_branch(root,&branch)};result.map_err(|e|e.to_string())}
 #[tauri::command] fn git_sync_repository(path:String,action:String)->Result<(),String>{git::sync_action(std::path::Path::new(&path),&action).map_err(|e|e.to_string())}
 #[tauri::command] fn git_set_remote(path:String,name:String,url:String)->Result<(),String>{git::set_remote(std::path::Path::new(&path),&name,&url).map_err(|e|e.to_string())}
-#[tauri::command] fn git_initialize_repository(path:String,branch:Option<String>)->Result<(),String>{git::initialize(std::path::Path::new(&path)).map_err(|e|e.to_string())?;if let Some(name)=branch{if !name.trim().is_empty(){git::switch_branch(std::path::Path::new(&path),&name).map_err(|e|e.to_string())?;}}Ok(())}
+#[tauri::command] fn git_initialize_repository(path:String,branch:Option<String>)->Result<(),String>{git::initialize(std::path::Path::new(&path),branch.as_deref()).map_err(|e|e.to_string())}
 fn main(){tauri::Builder::default().plugin(tauri_plugin_dialog::init()).manage(ActiveWorkspace(Mutex::new(None)))
  .invoke_handler(tauri::generate_handler![runtime_version,inspect_project,project_open,project_root,project_tree,project_read,project_write,project_create,git_status_for_project,git_diff_for_project,git_stage_files,git_unstage_files,git_commit_changes,git_switch_branch,git_sync_repository,git_set_remote,git_initialize_repository])
  .run(tauri::generate_context!()).expect("error while running DEVTEX Desktop");}
