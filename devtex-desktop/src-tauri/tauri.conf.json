@@ -27,14 +27,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis",
-      "msi"
-    ],
+    "targets": ["nsis", "msi"],
     "shortDescription": "DEVTEX developer workspace",
     "category": "DeveloperTool",
-    "icon": [
-      "../build/icon.png"
-    ]
+    "icon": ["../build/icon.ico", "../build/icon.png"]
   }
 }
