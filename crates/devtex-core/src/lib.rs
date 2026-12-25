@@ -1,4 +1,5 @@
 //! Shared, UI-agnostic functionality used by DEVTEX CLI, Desktop, and IDE.
+pub mod git;
 use serde::Serialize;
 use std::{fs,path::{Component,Path,PathBuf},process::Command};
 pub const VERSION:&str=env!("CARGO_PKG_VERSION");
