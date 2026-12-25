@@ -277,6 +277,12 @@ async fn apply_project_file_edit(
         return Err("Only regular files up to 2 MB can be edited.".into());
     }
 
+    if request.original_content.as_ref().is_some_and(|value| value.len() > 2_000_000)
+        || request.search_snippet.as_ref().is_some_and(|value| value.len() > 2_000_000)
+        || request.replace_snippet.as_ref().is_some_and(|value| value.len() > 2_000_000)
+    {
+        return Err("Reviewed edit input exceeds the 2 MB safety limit.".into());
+    }
     let current = fs::read_to_string(&target).map_err(|error| error.to_string())?;
     if let Some(original) = request.original_content.as_deref() {
         if original != current {
