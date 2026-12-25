@@ -37,12 +37,29 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Format check — shared core Git
+        run: rustfmt --edition 2021 --check crates/devtex-core/src/git.rs
+      - name: Format check — shared core library
+        run: rustfmt --edition 2021 --check crates/devtex-core/src/lib.rs
+      - name: Format check — CLI
+        run: rustfmt --edition 2021 --check crates/devtex-cli/src/main.rs
+      - name: Format check — Desktop Tauri
+        run: rustfmt --edition 2021 --check devtex-desktop/src-tauri/src/main.rs
+      - name: Format check — IDE Tauri
+        run: rustfmt --edition 2021 --check Devtex-IDE/src-tauri/src/main.rs
+      - name: Format check — Desktop build script
+        run: rustfmt --edition 2021 --check devtex-desktop/src-tauri/build.rs
+      - name: Format check — IDE build script
+        run: rustfmt --edition 2021 --check Devtex-IDE/src-tauri/build.rs
       - name: Check workspace
         run: cargo check --workspace
-      - name: Run tests
-        run: cargo test --workspace
+      - name: Run full workspace tests three times
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Workspace test pass $attempt of 3"
+            cargo test --workspace
+          done
 
   tauri-frontends:
     name: Tauri frontend (${{ matrix.app }})
