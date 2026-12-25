@@ -9,20 +9,50 @@ use devtex_core::{
     ProjectEntry,
     WorkspaceInfo,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::hash_map::DefaultHasher,
-    env, fs,
+    env,
+    fs::{self, OpenOptions},
     hash::{Hash, Hasher},
+    io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 struct ActiveWorkspace(Mutex<Option<PathBuf>>);
 struct SettingsLock(Mutex<()>);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectFileEditRequest {
+    project_path: String,
+    file_path: String,
+    new_content: Option<String>,
+    original_content: Option<String>,
+    search_snippet: Option<String>,
+    replace_snippet: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectFileReadResult {
+    success: bool,
+    content: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectFileEditResult {
+    success: bool,
+    error: Option<String>,
+    backup_path: Option<String>,
+    applied_path: Option<String>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +75,25 @@ fn settings_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     fs::create_dir_all(&directory)
         .map_err(|_| "Could not create the application settings directory")?;
     Ok(directory.join("preferences.json"))
+}
+
+fn registered_project_root(
+    app: &tauri::AppHandle,
+    requested: &str,
+) -> Result<PathBuf, String> {
+    if requested.trim().is_empty() || requested.len() > 4096 {
+        return Err("Choose a valid registered project.".into());
+    }
+    let root = fs::canonicalize(requested)
+        .map_err(|_| "Project path is unavailable".to_owned())?;
+    let preferences = settings::load_preferences(&settings_file(app)?)
+        .map_err(|error| error.to_string())?;
+    if !preferences.projects.iter().any(|project| {
+        fs::canonicalize(&project.path).ok().as_ref() == Some(&root)
+    }) {
+        return Err("This folder is not registered in DEVTEX.".into());
+    }
+    Ok(root)
 }
 
 fn configuration_status(name: &str) -> &'static str {
@@ -181,15 +230,135 @@ fn project_open(
     state: State<'_, ActiveWorkspace>,
 ) -> Result<WorkspaceInfo, String> {
     let info = inspect_workspace(path).map_err(|error| error.to_string())?;
-    let preferences = settings::load_preferences(&settings_file(&app)?)
-        .map_err(|error| error.to_string())?;
-    if !preferences.projects.iter().any(|project| {
-        fs::canonicalize(&project.path).ok().as_ref() == Some(&info.root)
-    }) {
-        return Err("Open a project registered in DEVTEX before accessing its files.".into());
+    let registered_root = registered_project_root(&app, &info.root.to_string_lossy())?;
+    if registered_root != info.root {
+        return Err("Open a registered project before accessing its files.".into());
     }
     *state.0.lock().map_err(|error| error.to_string())? = Some(info.root.clone());
     Ok(info)
+}
+
+#[tauri::command]
+fn read_project_file(
+    app: tauri::AppHandle,
+    project_path: String,
+    file_path: String,
+) -> Result<ProjectFileReadResult, String> {
+    let root = registered_project_root(&app, &project_path)?;
+    if file_path.trim().is_empty() || file_path.len() > 4096 {
+        return Err("Choose a valid project-relative file path.".into());
+    }
+    let target = resolve_inside(&root, &file_path).map_err(|error| error.to_string())?;
+    let metadata = fs::metadata(&target).map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.len() > 2_000_000 {
+        return Err("Only regular files up to 2 MB can be read.".into());
+    }
+    let content = fs::read_to_string(target).map_err(|error| error.to_string())?;
+    Ok(ProjectFileReadResult {
+        success: true,
+        content: Some(content),
+        error: None,
+    })
+}
+
+#[tauri::command]
+async fn apply_project_file_edit(
+    app: tauri::AppHandle,
+    request: ProjectFileEditRequest,
+) -> Result<ProjectFileEditResult, String> {
+    let root = registered_project_root(&app, &request.project_path)?;
+    if request.file_path.trim().is_empty() || request.file_path.len() > 4096 {
+        return Err("Choose a valid project-relative file path.".into());
+    }
+    let target = resolve_inside(&root, &request.file_path)
+        .map_err(|error| error.to_string())?;
+    let metadata = fs::metadata(&target).map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.len() > 2_000_000 {
+        return Err("Only regular files up to 2 MB can be edited.".into());
+    }
+
+    let current = fs::read_to_string(&target).map_err(|error| error.to_string())?;
+    if let Some(original) = request.original_content.as_deref() {
+        if original != current {
+            return Err("The file changed after it was reviewed. Re-read it before applying edits.".into());
+        }
+    }
+
+    let updated = match (
+        request.new_content,
+        request.search_snippet,
+        request.replace_snippet,
+    ) {
+        (Some(content), None, None) => content,
+        (None, Some(search), Some(replacement)) if !search.is_empty() => {
+            if current.matches(&search).count() != 1 {
+                return Err("The reviewed search snippet must match exactly once.".into());
+            }
+            current.replacen(&search, &replacement, 1)
+        }
+        _ => return Err("Provide either complete new content or one exact search-and-replace pair.".into()),
+    };
+    if updated.len() > 2_000_000 {
+        return Err("Edited file content exceeds the 2 MB safety limit.".into());
+    }
+
+    let file_name = target.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "The selected file name is not valid UTF-8.".to_owned())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let backup = target.with_file_name(format!("{file_name}.{stamp}.devtex.bak"));
+    let temporary = target.with_file_name(format!(".{file_name}.{stamp}.tmp"));
+
+    let confirmation = format!(
+        "Replace '{}' in project '{}' and keep a backup beside the original file?",
+        request.file_path,
+        root.file_name().and_then(|name| name.to_str()).unwrap_or("project")
+    );
+    let approved = app
+        .dialog()
+        .message(confirmation)
+        .title("Confirm DEVTEX file modification")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Apply changes".to_owned(),
+            "Cancel".to_owned(),
+        ))
+        .blocking_show();
+    if !approved {
+        return Err("The file modification was cancelled.".into());
+    }
+
+    let mut temp_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = temp_file.write_all(updated.as_bytes()).and_then(|_| temp_file.sync_all()) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+    drop(temp_file);
+    fs::set_permissions(&temporary, metadata.permissions())
+        .map_err(|error| error.to_string())?;
+
+    fs::rename(&target, &backup).map_err(|error| {
+        let _ = fs::remove_file(&temporary);
+        error.to_string()
+    })?;
+    if let Err(error) = fs::rename(&temporary, &target) {
+        let _ = fs::rename(&backup, &target);
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+
+    Ok(ProjectFileEditResult {
+        success: true,
+        error: None,
+        backup_path: Some(backup.to_string_lossy().into_owned()),
+        applied_path: Some(target.to_string_lossy().into_owned()),
+    })
 }
 
 #[tauri::command]
@@ -371,7 +540,8 @@ fn main() {
         .manage(SettingsLock(Mutex::new(())))
         .invoke_handler(tauri::generate_handler![
             runtime_version, inspect_project, project_open, project_root, project_tree,
-            project_read, project_write, project_create, get_preferences, save_preferences,
+            project_read, project_write, project_create, read_project_file,
+            apply_project_file_edit, get_preferences, save_preferences,
             get_projects, choose_and_add_project, remove_project, get_runtime_info,
             git_status_for_project,
             git_diff_for_project, git_stage_files, git_unstage_files, git_commit_changes,
