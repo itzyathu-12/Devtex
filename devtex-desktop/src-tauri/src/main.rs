@@ -171,8 +171,19 @@ fn inspect_project(path: String) -> Result<WorkspaceInfo, String> {
 }
 
 #[tauri::command]
-fn project_open(path: String, state: State<'_, ActiveWorkspace>) -> Result<WorkspaceInfo, String> {
+fn project_open(
+    app: tauri::AppHandle,
+    path: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<WorkspaceInfo, String> {
     let info = inspect_workspace(path).map_err(|error| error.to_string())?;
+    let preferences = settings::load_preferences(&settings_file(&app)?)
+        .map_err(|error| error.to_string())?;
+    if !preferences.projects.iter().any(|project| {
+        fs::canonicalize(&project.path).ok().as_ref() == Some(&info.root)
+    }) {
+        return Err("Open a project registered in DEVTEX before accessing its files.".into());
+    }
     *state.0.lock().map_err(|error| error.to_string())? = Some(info.root.clone());
     Ok(info)
 }
