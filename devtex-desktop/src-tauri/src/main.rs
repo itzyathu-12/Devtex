@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use devtex_core::{
+    ai,
     credentials::{self, CredentialState},
     git,
     inspect_workspace,
@@ -179,6 +180,21 @@ fn remove_project(
     preferences.projects.retain(|project| project.id != id);
     settings::save_preferences(&path, &preferences).map_err(|error| error.to_string())?;
     Ok(preferences.projects)
+}
+
+#[tauri::command]
+async fn send_ai_chat(
+    app: tauri::AppHandle,
+    request: ai::ChatRequest,
+) -> Result<ai::AiResult, String> {
+    let path = settings_file(&app)?;
+    Ok(ai::chat(&path, request).await)
+}
+
+#[tauri::command]
+async fn test_ai_connection(app: tauri::AppHandle) -> Result<ai::AiResult, String> {
+    let path = settings_file(&app)?;
+    Ok(ai::test_connection(&path).await)
 }
 
 #[tauri::command]
@@ -570,6 +586,7 @@ fn main() {
             apply_project_file_edit, get_preferences, save_preferences,
             get_projects, choose_and_add_project, remove_project, get_runtime_info,
             get_ai_credential_state, save_ai_key, remove_ai_key,
+            send_ai_chat, test_ai_connection,
             git_status_for_project,
             git_diff_for_project, git_stage_files, git_unstage_files, git_commit_changes,
             git_switch_branch, git_sync_repository, git_set_remote, git_initialize_repository
