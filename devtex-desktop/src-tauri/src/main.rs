@@ -89,7 +89,11 @@ fn choose_and_add_project(
     let mut preferences = settings::load_preferences(&path).map_err(|error| error.to_string())?;
     let mut hasher = DefaultHasher::new();
     info.root.hash(&mut hasher);
-    SystemTime::now().hash(&mut hasher);
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .hash(&mut hasher);
     let project = WorkspaceProject {
         id: format!("project-{:016x}", hasher.finish()),
         name: info.name,
