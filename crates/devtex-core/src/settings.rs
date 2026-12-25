@@ -19,7 +19,7 @@ pub struct WorkspaceProject {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct AppPreferences {
     pub reduce_motion: bool,
     pub startup_page: String,
