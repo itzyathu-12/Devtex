@@ -212,13 +212,13 @@ if (tauri) {
       const additions = Array.isArray(identifiers) ? identifiers : [identifiers]
       preferences.ignoredBugs = [...new Set([...(preferences.ignoredBugs ?? []), ...additions.map((id) => id.trim()).filter(Boolean)])]
       await savePreferences(preferences)
-      return preferences.ignoredBugs
+      return preferences.ignoredBugs ?? []
     },
     unignoreBug: async (identifier) => {
       const preferences = await getPreferences()
       preferences.ignoredBugs = (preferences.ignoredBugs ?? []).filter((id) => id !== identifier)
       await savePreferences(preferences)
-      return preferences.ignoredBugs
+      return preferences.ignoredBugs ?? []
     },
     disconnectGitHubRepositories: async () => disconnected,
     openGitHubRepository: async (url) => {
