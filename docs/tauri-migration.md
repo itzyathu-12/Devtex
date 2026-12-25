@@ -1,35 +1,106 @@
-# Tauri migration
+# Tauri 2 migration
+
+## Goal and compatibility rule
+
+Move the Desktop and IDE runtime from Electron/Electron Vite to Rust + Tauri 2 without redesigning or removing the existing HTML, CSS, TypeScript UI, workflows, settings, or project data.
+
+Tauri continues to render the existing web UI in the operating system WebView. The migration replaces Electron's main process, preload bridge, IPC, and Node-only runtime services with Rust commands and narrowly scoped Tauri plugins. It is not a rewrite of the UI as native Rust widgets.
+
+**Electron remains the compatibility fallback until parity is implemented and verified.** Do not delete Electron source, dependencies, build configuration, or legacy data paths just because a Tauri shell can launch.
 
 ## Current architecture
 
-- `crates/devtex-core`: UI-independent Rust functionality shared by the CLI and both native app shells.
-- `crates/devtex-cli`: native Rust CLI.
-- `devtex-desktop/src-tauri`: Tauri 2 Desktop runtime.
-- `Devtex-IDE/src-tauri`: Tauri 2 IDE runtime.
-- `devtex-desktop/src/renderer` and `Devtex-IDE/src/renderer`: existing HTML/CSS/TypeScript interfaces, retained rather than rewritten.
-- The Electron Desktop, Electron IDE, and legacy Node CLI remain as compatibility fallbacks during the migration.
+- `crates/devtex-core`: shared UI-independent Rust foundation.
+- `crates/devtex-cli`: native Rust CLI foundation.
+- `devtex-desktop/src-tauri`: Tauri 2 Desktop shell and Rust command boundary.
+- `Devtex-IDE/src-tauri`: Tauri 2 IDE shell and Rust command boundary.
+- `devtex-desktop/src/renderer` and `Devtex-IDE/src/renderer`: existing UI, retained as the frontend.
+- Electron Desktop, Electron IDE, and the Node CLI remain available as compatibility implementations during migration.
 
-## Run locally
+## Desktop API parity contract
 
-Install stable Rust, Node.js 22+, and the Tauri 2 platform prerequisites (WebView2 and Microsoft C++ Build Tools on Windows).
+The existing Desktop preload exposes the following capabilities. Every item must have an equivalent typed Tauri bridge and Rust implementation before Electron Desktop can be retired.
 
-Desktop, from `devtex-desktop/`:
+### Source control
+
+- `getGitStatus`, `getGitDiff`
+- `stageGitFiles`, `unstageGitFiles`, `commitGitChanges`
+- `switchGitBranch`, `syncGitRepository`
+- `setGitRemote`, `initializeGitRepository`
+
+Preserve the current status data contract: repository root, current branch, upstream, ahead/behind counts, detached state, changed files, local and remote branches, recent commits, and remotes. Keep safe argument-vector process execution (never shell interpolation), path validation, timeouts, and GitHub credential handling. Regression tests must cover ahead/behind, branch enumeration, staged/unstaged diffs, fast-forward-only pull, and remote sync.
+
+### GitHub
+
+- `connectGitHubRepositories`, `connectGitHubWithToken`, `disconnectGitHubRepositories`
+- `getGitHubRepositories`, `getGitHubProfile`, `createGitHubRepository`
+- `cloneGitHubRepository`, `openGitHubRepository`
+- `onGitHubConnectionChanged`, `onAuthCallback`, `openExternal`
+
+Preserve device authorization, token authentication, refresh/expiry handling, profile and repository listing, repository creation and cloning, and connection-state notifications. Move tokens to OS-backed secure storage; do not expose secrets to the renderer or log them. Keep external navigation restricted to validated HTTPS destinations and preserve the `devtex://auth/callback` flow.
+
+### AI providers and chat
+
+- `getAIStatus`, `setAIProvider`, `saveAIKey`, `removeAIKey`
+- `setAIModel`, `testAIConnection`, `sendAIChat`
+
+Preserve Gemini, Groq, and OpenAI provider selection, per-provider model settings, credential status, connection tests, chat modes, structured response/error handling, and project-context enrichment. Provider requests and credentials belong in Rust services; API keys must never be persisted in renderer localStorage.
+
+### Projects, file edits, and analysis
+
+- `getProjects`, `chooseAndAddProject`, `removeProject`
+- `readProjectFile`, `applyProjectFileEdit`
+- `getRepoOrganizerContext`, `applyRepoOrganization`
+- `scanProjectForBugs`, `getIgnoredBugs`, `ignoreBug`, `unignoreBug`
+
+Preserve registered-project boundaries, project persistence, folder selection, review-before-write behavior for AI edits, repository organizer operations, heuristic/AI bug scanning, and ignored-bug state. Validate canonical paths and symlink boundaries in Rust. Keep file-size limits and do not allow arbitrary command execution from renderer input.
+
+### Settings and runtime
+
+- `getRuntimeInfo`, `getPreferences`, `savePreferences`
+
+Preserve existing preference fields, defaults, migration of existing user settings, runtime diagnostics, and non-sensitive integration status. Never overwrite or discard existing user configuration during first Tauri launch.
+
+## IDE parity contract
+
+Keep the current editor, explorer, tabs, dirty-state/save behavior, language presentation, command palette, output panel, preferences, workspace selection, and file creation. The existing Tauri bridge already covers workspace open/tree/root and file read/write/create. Add regression coverage for the complete renderer workflow, including nested folders, unsaved tabs, save/reopen, preferences, and error states.
+
+## Shared Rust service boundaries
+
+Recommended shared-core modules:
+
+- `workspace`: canonical project roots, safe relative paths, shallow directory reads, file read/write/create.
+- `git`: typed status/diff models and validated Git operations.
+- `github`: OAuth/device flow, repository/profile operations, validated clone/open.
+- `credentials`: OS-backed keychain/credential-store abstraction.
+- `ai`: Gemini/Groq/OpenAI adapters, model selection, request limits and normalized errors.
+- `project_analysis`: project context, reviewed file edits, repository organization and bug scanning.
+- `settings`: versioned persisted preferences and migration.
+- `diagnostics`: runtime and integration status without exposing secrets.
+
+Tauri command handlers should be thin adapters over these services. The CLI should call the same shared core rather than maintain a second implementation.
+
+## Local development
+
+Install stable Rust, Node.js 22+, and Tauri 2 platform prerequisites (WebView2 and Microsoft C++ Build Tools on Windows).
+
+From `devtex-desktop/`:
 
 ```bash
 npm install
 npm run tauri:dev
 ```
 
-IDE, from `Devtex-IDE/`:
+From `Devtex-IDE/`:
 
 ```bash
 npm install
 npm run tauri:dev
 ```
 
-The original Electron development commands remain available.
+The original Electron commands remain available while parity is incomplete.
 
-## Validation
+## Validation gates
 
 From the repository root:
 
@@ -39,20 +110,27 @@ cargo check --workspace
 cargo test --workspace
 ```
 
-Each app's Tauri renderer can be built independently with `npm run tauri:build:ui` from its app directory. GitHub Actions validates the Rust workspace on Windows and Ubuntu and builds both Tauri frontends.
+For each frontend, run its Tauri UI build and TypeScript checks. On Windows, validate both Tauri release bundles and exercise the actual app workflows. Do not claim feature parity based only on a successful Rust compile or a window opening.
 
-## Migration status and remaining parity
+Before retiring Electron, require:
+1. Every API in the parity contract is implemented and connected.
+2. Desktop and IDE regression tests pass against Tauri.
+3. Existing user settings and project registrations survive migration.
+4. GitHub OAuth and AI credentials use secure OS storage.
+5. Windows release builds and installer/uninstaller flows pass.
+6. Resource comparisons are measured on the same hardware and workloads.
 
-The shared core currently provides workspace inspection, safe project-relative path resolution, shallow directory listing, and basic Git status. The native CLI exposes `doctor`, `inspect`, and `status`. Both Tauri runtimes have Rust command boundaries; the IDE renderer has a Tauri invoke bridge for workspace and file operations.
+## Current status (not feature-complete)
 
-**The migration is not yet feature-complete.** The Desktop renderer still depends on its Electron preload API for Git staging/branch/sync, GitHub OAuth and repository management, encrypted provider credentials, AI chat, project persistence, diagnostics, and settings. Those capabilities must be ported into Rust commands and secure Tauri plugins, then connected through a Desktop bridge. The IDE's editor features also need regression testing under Tauri.
+The shared core currently provides workspace inspection, safe project-relative path resolution, shallow directory listing, and basic Git status. The native CLI exposes its initial diagnostic/workspace commands. Both Tauri shells exist; the IDE has a basic workspace/file bridge.
 
-Do not delete Electron sources, legacy Node CLI files, or existing generated assets until feature parity is demonstrated by tests and release builds. Benchmark release binaries on representative hardware before making memory/CPU claims.
+The Desktop Tauri shell does **not** yet implement the complete Desktop API parity contract above. The existing Electron Desktop still contains the authoritative implementations for Git workflows, GitHub, AI providers, project persistence, project analysis, bug scanning, and settings. The IDE also needs end-to-end Tauri regression tests. This document defines the work required; it does not assert those features have already been ported.
 
 ## Security constraints
 
-- Keep API keys and OAuth client secrets out of the renderer and source control.
-- Use OS-backed credential storage for provider and GitHub tokens.
-- Validate all project-relative paths in Rust; never expose arbitrary shell execution to renderer code.
-- Apply explicit command allowlists and narrow Tauri capabilities.
-- Keep file-size limits and test path traversal/symlink handling.
+- Keep API keys and OAuth tokens out of renderer state, localStorage, and source control.
+- Use OS-backed credential storage and never log credential values.
+- Validate canonical project paths and symlink boundaries in Rust.
+- Use argument vectors with explicit allowlists; never interpolate user input into shell commands.
+- Keep Tauri capabilities and plugin permissions narrow.
+- Preserve explicit user approval before AI-generated file changes are written.
