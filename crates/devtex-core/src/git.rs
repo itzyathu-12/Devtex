@@ -49,10 +49,53 @@ fn error(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::Other, message.into())
 }
 
+/// Remove URL user-info before errors or remote details cross into the renderer.
+fn redact_url(value: &str) -> String {
+    let Some((scheme, rest)) = value.split_once("://") else {
+        return value.to_owned();
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let Some((_, host)) = authority.rsplit_once('@') else {
+        return value.to_owned();
+    };
+    let suffix = &rest[authority_end..];
+    format!("{scheme}://{host}{suffix}")
+}
+
+fn redact_credentials(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut remaining = value;
+    while let Some(index) = remaining.find("://") {
+        let scheme_start = remaining[..index]
+            .rfind(|character: char| character.is_whitespace() || character == '\\'' || character == '"')
+            .map(|position| position + 1)
+            .unwrap_or(0);
+        output.push_str(&remaining[..scheme_start]);
+        let token_end = remaining[scheme_start..]
+            .find(|character: char| character.is_whitespace() || character == '\\'' || character == '"')
+            .map(|position| scheme_start + position)
+            .unwrap_or(remaining.len());
+        let token = &remaining[scheme_start..token_end];
+        output.push_str(&redact_url(token));
+        remaining = &remaining[token_end..];
+        if token_end == remaining.len() {
+            break;
+        }
+    }
+    output.push_str(remaining);
+    output.trim().to_owned()
+}
+
 fn run(root: &Path, args: &[&str]) -> io::Result<String> {
-    let out: Output = Command::new("git").arg("-C").arg(root).args(args).output()?;
+    let out: Output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()?;
     if !out.status.success() {
-        let message = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let message = redact_credentials(&String::from_utf8_lossy(&out.stderr));
         return Err(error(if message.is_empty() { "Git command failed".into() } else { message }));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -61,9 +104,9 @@ fn run(root: &Path, args: &[&str]) -> io::Result<String> {
 fn run_owned(root: &Path, args: &[&str], path: &str) -> io::Result<String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(root).args(args).arg("--").arg(path);
-    let out = command.output()?;
+    let out = command.env("GIT_TERMINAL_PROMPT", "0").output()?;
     if !out.status.success() {
-        let message = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let message = redact_credentials(&String::from_utf8_lossy(&out.stderr));
         return Err(error(if message.is_empty() { "Git command failed".into() } else { message }));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -173,7 +216,10 @@ pub fn status(path: &Path) -> io::Result<GitRepositoryState> {
         let Some(name) = fields.next() else { continue };
         let Some(url) = fields.next() else { continue };
         if !remotes.iter().any(|remote| remote.name == name) {
-            remotes.push(GitRemote { name: name.into(), url: url.into() });
+            remotes.push(GitRemote {
+                name: name.into(),
+                url: redact_url(url),
+            });
         }
     }
 
@@ -237,9 +283,9 @@ pub fn stage(root: &Path, paths: &[String], unstage: bool) -> io::Result<()> {
         command.args(["add", "-A", "--"]);
     }
     command.args(&safe_paths);
-    let output = command.output()?;
+    let output = command.env("GIT_TERMINAL_PROMPT", "0").output()?;
     if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let message = redact_credentials(&String::from_utf8_lossy(&output.stderr));
         return Err(error(if message.is_empty() {
             "Git staging operation failed".into()
         } else {
@@ -289,13 +335,18 @@ pub fn set_remote(root: &Path, name: &str, url: &str) -> io::Result<()> {
     {
         return Err(error("Invalid remote name"));
     }
-    if url.len() > 2048 || url.chars().any(char::is_control) {
+    if url.len() > 2048 || url.chars().any(|character| character.is_control() || character.is_whitespace()) {
         return Err(error("Invalid remote URL"));
     }
     let valid_url = if let Some(rest) = url.strip_prefix("https://") {
         !rest.is_empty() && !rest.starts_with('/') && !rest.contains('@')
     } else if let Some(rest) = url.strip_prefix("ssh://") {
-        !rest.is_empty() && !rest.contains('@') && rest.contains('/')
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = authority
+            .rsplit_once('@')
+            .map(|(user, host)| user == "git" && !host.contains('@') && !host.is_empty())
+            .unwrap_or(!authority.is_empty() && !authority.contains('@'));
+        host && rest.contains('/')
     } else if let Some(rest) = url.strip_prefix("git@") {
         let mut parts = rest.splitn(2, ':');
         parts.next().is_some_and(|host| !host.is_empty())
@@ -423,6 +474,24 @@ mod tests {
         )
         .is_err());
         assert!(set_remote(&repo.0, "origin", "https://example.com/repo.git").is_ok());
+    }
+
+    #[test]
+    fn remote_status_redacts_embedded_user_info() {
+        let repo = TestRepo::new();
+        run(
+            &repo.0,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://user:secret@example.com/owner/repo.git",
+            ],
+        )
+        .unwrap();
+        let state = status(&repo.0).unwrap();
+        assert_eq!(state.remotes[0].url, "https://example.com/owner/repo.git");
+        assert!(!state.remotes[0].url.contains("secret"));
     }
 
     #[test]
