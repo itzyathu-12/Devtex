@@ -6,7 +6,7 @@ Move the Desktop and IDE runtime from Electron/Electron Vite to Rust + Tauri 2 w
 
 Tauri continues to render the existing web UI in the operating system WebView. The migration replaces Electron's main process, preload bridge, IPC, and Node-only runtime services with Rust commands and narrowly scoped Tauri plugins. It is not a rewrite of the UI as native Rust widgets.
 
-**Electron remains the compatibility fallback until parity is implemented and verified.** Do not delete Electron source, dependencies, build configuration, or legacy data paths just because a Tauri shell can launch.
+**Electron is temporary migration scaffolding only; it is not part of the target architecture.** Keep it available only while required parity is being implemented and verified. Once the Tauri implementation passes the full validation gates, remove Electron source, dependencies, build configuration, and obsolete compatibility paths from this branch. Do not ship an Electron fallback in the completed product.
 
 ## Current architecture
 
@@ -15,7 +15,7 @@ Tauri continues to render the existing web UI in the operating system WebView. T
 - `devtex-desktop/src-tauri`: Tauri 2 Desktop shell and Rust command boundary.
 - `Devtex-IDE/src-tauri`: Tauri 2 IDE shell and Rust command boundary.
 - `devtex-desktop/src/renderer` and `Devtex-IDE/src/renderer`: existing UI, retained as the frontend.
-- Electron Desktop, Electron IDE, and the Node CLI remain available as compatibility implementations during migration.
+- Electron Desktop and Electron IDE are temporary reference implementations during migration. The final Desktop and IDE products must run on Rust + Tauri only. The Rust CLI remains a separate native CLI product.
 
 ## Desktop API parity contract
 
@@ -98,7 +98,7 @@ npm install
 npm run tauri:dev
 ```
 
-The original Electron commands remain available while parity is incomplete.
+Electron commands are temporary migration tooling only. They must be removed after Tauri parity and validation are complete; they are not supported launch paths for the final release.
 
 ## Validation gates
 
@@ -112,7 +112,7 @@ cargo test --workspace
 
 For each frontend, run its Tauri UI build and TypeScript checks. On Windows, validate both Tauri release bundles and exercise the actual app workflows. Do not claim feature parity based only on a successful Rust compile or a window opening.
 
-Before retiring Electron, require:
+Before removing all Electron scaffolding from this branch, require:
 1. Every API in the parity contract is implemented and connected.
 2. Desktop and IDE regression tests pass against Tauri.
 3. Existing user settings and project registrations survive migration.
@@ -124,7 +124,7 @@ Before retiring Electron, require:
 
 The shared core currently provides workspace inspection, safe project-relative path resolution, shallow directory listing, and basic Git status. The native CLI exposes its initial diagnostic/workspace commands. Both Tauri shells exist; the IDE has a basic workspace/file bridge.
 
-The Desktop Tauri shell does **not** yet implement the complete Desktop API parity contract above. The existing Electron Desktop still contains the authoritative implementations for Git workflows, GitHub, AI providers, project persistence, project analysis, bug scanning, and settings. The IDE also needs end-to-end Tauri regression tests. This document defines the work required; it does not assert those features have already been ported.
+The Desktop Tauri shell does **not** yet implement the complete Desktop API parity contract above. The legacy Electron Desktop currently contains the remaining reference implementations for Git workflows, GitHub, AI providers, project persistence, project analysis, bug scanning, and settings. The IDE also needs end-to-end Tauri regression tests. This document defines the work required; it does not assert those features have already been ported.
 
 ## Security constraints
 
