@@ -519,6 +519,9 @@ mod tests {
     fn project_subdirectory_resolves_to_repository_root() {
         let repo = TestRepo::new();
         fs::create_dir_all(repo.0.join("nested")).unwrap();
-        assert_eq!(require_repo(&repo.0.join("nested")).unwrap(), repo.0);
+        assert_eq!(
+            require_repo(&repo.0.join("nested")).unwrap(),
+            fs::canonicalize(&repo.0).unwrap()
+        );
     }
 }
