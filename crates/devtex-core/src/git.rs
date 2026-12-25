@@ -69,14 +69,14 @@ fn redact_credentials(value: &str) -> String {
     while let Some(index) = remaining.find("://") {
         let scheme_start = remaining[..index]
             .rfind(|character: char| {
-                character.is_whitespace() || character == '\\'' || character == '"'
+                character.is_whitespace() || character == 39_u8 as char || character == '"'
             })
             .map(|position| position + 1)
             .unwrap_or(0);
         output.push_str(&remaining[..scheme_start]);
         let token_end = remaining[scheme_start..]
             .find(|character: char| {
-                character.is_whitespace() || character == '\\'' || character == '"'
+                character.is_whitespace() || character == 39_u8 as char || character == '"'
             })
             .map(|position| scheme_start + position)
             .unwrap_or(remaining.len());
