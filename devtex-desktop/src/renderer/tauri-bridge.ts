@@ -137,7 +137,9 @@ if (tauri) {
     },
     openExternal: async (url) => {
       const parsed = new URL(url)
-      if (parsed.protocol !== 'https:') throw new Error('Only HTTPS external links are allowed.')
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+        throw new Error('Only HTTPS external links without embedded credentials are allowed.')
+      }
       window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
     },
     onAuthCallback: () => () => undefined,
@@ -238,7 +240,7 @@ if (tauri) {
     disconnectGitHubRepositories: async () => disconnected,
     openGitHubRepository: async (url) => {
       const parsed = new URL(url)
-      if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+      if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.username || parsed.password) {
         throw new Error('Only GitHub HTTPS repository URLs can be opened.')
       }
       window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
