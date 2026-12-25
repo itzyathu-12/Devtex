@@ -110,9 +110,15 @@ fn valid_gemini_model(value: &str) -> bool {
 fn valid_model_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 120
-        && value.chars().all(|character| {
-            character.is_ascii_alphanumeric()
-                || matches!(character, '-' | '_' | '.' | ':' | '/')
+        && value.split('/').all(|segment| {
+            let mut characters = segment.chars();
+            characters
+                .next()
+                .is_some_and(|first| first.is_ascii_alphanumeric())
+                && characters.all(|character| {
+                    character.is_ascii_alphanumeric()
+                        || matches!(character, '-' | '_' | '.' | ':')
+                })
         })
 }
 
