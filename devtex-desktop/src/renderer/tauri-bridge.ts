@@ -180,14 +180,29 @@ if (tauri) {
     },
     testAIConnection: async (): Promise<GeminiTestResult> => credentialFailure,
     sendAIChat: async (_request: GeminiChatRequest): Promise<GeminiChatResponse> => credentialFailure,
-    readProjectFile: async (_request: ProjectFileReadRequest): Promise<ProjectFileReadResult> => ({
-      success: false,
-      error: unavailable('Project file read service').message
-    }),
-    applyProjectFileEdit: async (_request: ProjectFileEditRequest): Promise<ProjectFileEditResult> => ({
-      success: false,
-      error: unavailable('Reviewed project file edits').message
-    }),
+    readProjectFile: async (request: ProjectFileReadRequest): Promise<ProjectFileReadResult> => {
+      try {
+        return await invoke<ProjectFileReadResult>('read_project_file', {
+          projectPath: request.projectPath,
+          filePath: request.filePath
+        })
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : 'Could not read the selected project file.'
+        }
+      }
+    },
+    applyProjectFileEdit: async (request: ProjectFileEditRequest): Promise<ProjectFileEditResult> => {
+      try {
+        return await invoke<ProjectFileEditResult>('apply_project_file_edit', { request })
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : 'Could not apply the reviewed file modification.'
+        }
+      }
+    },
     getRepoOrganizerContext: async (_projectPath: string): Promise<string> => {
       throw unavailable('Repository organizer')
     },
