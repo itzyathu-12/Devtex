@@ -1,18 +1,26 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use devtex_core::{git, inspect_workspace, list_directory, resolve_inside, ProjectEntry, WorkspaceInfo};
+use devtex_core::{
+    git, inspect_workspace, list_directory, resolve_inside, ProjectEntry, WorkspaceInfo,
+};
 use std::{fs, path::{Path, PathBuf}, sync::Mutex};
 use tauri::State;
 
 struct ActiveWorkspace(Mutex<Option<PathBuf>>);
 
-fn active_project_path(requested: &str, state: &State<'_, ActiveWorkspace>) -> Result<PathBuf, String> {
+fn active_project_path(
+    requested: &str,
+    state: &State<'_, ActiveWorkspace>,
+) -> Result<PathBuf, String> {
     if requested.trim().is_empty() || requested.len() > 4096 {
         return Err("Choose a valid active project.".into());
     }
-    let requested = fs::canonicalize(requested).map_err(|_| "Project path is unavailable".to_owned())?;
+    let requested = fs::canonicalize(requested)
+        .map_err(|_| "Project path is unavailable".to_owned())?;
     let guard = state.0.lock().map_err(|_| "Workspace state is unavailable".to_owned())?;
-    let active = guard.as_ref().ok_or_else(|| "Open a project before using this command.".to_owned())?;
+    let active = guard
+        .as_ref()
+        .ok_or_else(|| "Open a project before using this command.".to_owned())?;
     if &requested != active {
         return Err("This action is limited to the currently open project.".into());
     }
@@ -43,14 +51,20 @@ fn project_root(state: State<'_, ActiveWorkspace>) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
-fn project_tree(directory: String, state: State<'_, ActiveWorkspace>) -> Result<Vec<ProjectEntry>, String> {
+fn project_tree(
+    directory: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<Vec<ProjectEntry>, String> {
     let guard = state.0.lock().map_err(|error| error.to_string())?;
     list_directory(guard.as_ref().ok_or("No project is open")?, &directory)
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn project_read(relative_path: String, state: State<'_, ActiveWorkspace>) -> Result<String, String> {
+fn project_read(
+    relative_path: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<String, String> {
     let guard = state.0.lock().map_err(|error| error.to_string())?;
     let root = guard.as_ref().ok_or("No project is open")?;
     let path = resolve_inside(root, &relative_path).map_err(|error| error.to_string())?;
@@ -62,7 +76,11 @@ fn project_read(relative_path: String, state: State<'_, ActiveWorkspace>) -> Res
 }
 
 #[tauri::command]
-fn project_write(relative_path: String, content: String, state: State<'_, ActiveWorkspace>) -> Result<bool, String> {
+fn project_write(
+    relative_path: String,
+    content: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<bool, String> {
     if content.len() > 2_000_000 {
         return Err("File content exceeds the 2 MB safety limit".into());
     }
@@ -77,7 +95,11 @@ fn project_write(relative_path: String, content: String, state: State<'_, Active
 }
 
 #[tauri::command]
-fn project_create(relative_path: String, kind: String, state: State<'_, ActiveWorkspace>) -> Result<Vec<ProjectEntry>, String> {
+fn project_create(
+    relative_path: String,
+    kind: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<Vec<ProjectEntry>, String> {
     let guard = state.0.lock().map_err(|error| error.to_string())?;
     let root = guard.as_ref().ok_or("No project is open")?;
     let path = resolve_inside(root, &relative_path).map_err(|error| error.to_string())?;
@@ -98,37 +120,63 @@ fn project_create(relative_path: String, kind: String, state: State<'_, ActiveWo
 }
 
 #[tauri::command]
-fn git_status_for_project(path: String, state: State<'_, ActiveWorkspace>) -> Result<git::GitRepositoryState, String> {
+fn git_status_for_project(
+    path: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<git::GitRepositoryState, String> {
     let root = active_project_path(&path, &state)?;
     git::status(&root).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_diff_for_project(path: String, file_path: Option<String>, staged: Option<bool>, state: State<'_, ActiveWorkspace>) -> Result<String, String> {
+fn git_diff_for_project(
+    path: String,
+    file_path: Option<String>,
+    staged: Option<bool>,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<String, String> {
     let root = active_project_path(&path, &state)?;
-    git::diff(&root, file_path.as_deref(), staged.unwrap_or(false)).map_err(|error| error.to_string())
+    git::diff(&root, file_path.as_deref(), staged.unwrap_or(false))
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_stage_files(path: String, files: Vec<String>, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_stage_files(
+    path: String,
+    files: Vec<String>,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     git::stage(&root, &files, false).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_unstage_files(path: String, files: Vec<String>, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_unstage_files(
+    path: String,
+    files: Vec<String>,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     git::stage(&root, &files, true).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_commit_changes(path: String, message: String, state: State<'_, ActiveWorkspace>) -> Result<String, String> {
+fn git_commit_changes(
+    path: String,
+    message: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<String, String> {
     let root = active_project_path(&path, &state)?;
     git::commit(&root, &message).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_switch_branch(path: String, branch: String, create: Option<bool>, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_switch_branch(
+    path: String,
+    branch: String,
+    create: Option<bool>,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     if create.unwrap_or(false) {
         git::create_branch(&root, &branch)
@@ -138,19 +186,32 @@ fn git_switch_branch(path: String, branch: String, create: Option<bool>, state: 
 }
 
 #[tauri::command]
-fn git_sync_repository(path: String, action: String, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_sync_repository(
+    path: String,
+    action: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     git::sync_action(&root, &action).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_set_remote(path: String, name: String, url: String, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_set_remote(
+    path: String,
+    name: String,
+    url: String,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     git::set_remote(&root, &name, &url).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn git_initialize_repository(path: String, branch: Option<String>, state: State<'_, ActiveWorkspace>) -> Result<(), String> {
+fn git_initialize_repository(
+    path: String,
+    branch: Option<String>,
+    state: State<'_, ActiveWorkspace>,
+) -> Result<(), String> {
     let root = active_project_path(&path, &state)?;
     git::initialize(&root, branch.as_deref()).map_err(|error| error.to_string())
 }
