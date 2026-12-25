@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{path::Path, str::FromStr, time::{Duration, Instant}};
+use std::{path::Path, time::{Duration, Instant}};
 use zeroize::Zeroizing;
 
 const MAX_MESSAGES: usize = 20;
