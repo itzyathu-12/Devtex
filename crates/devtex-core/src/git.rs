@@ -68,20 +68,21 @@ fn redact_credentials(value: &str) -> String {
     let mut remaining = value;
     while let Some(index) = remaining.find("://") {
         let scheme_start = remaining[..index]
-            .rfind(|character: char| character.is_whitespace() || character == '\\'' || character == '"')
+            .rfind(|character: char| {
+                character.is_whitespace() || character == '\\'' || character == '"'
+            })
             .map(|position| position + 1)
             .unwrap_or(0);
         output.push_str(&remaining[..scheme_start]);
         let token_end = remaining[scheme_start..]
-            .find(|character: char| character.is_whitespace() || character == '\\'' || character == '"')
+            .find(|character: char| {
+                character.is_whitespace() || character == '\\'' || character == '"'
+            })
             .map(|position| scheme_start + position)
             .unwrap_or(remaining.len());
         let token = &remaining[scheme_start..token_end];
         output.push_str(&redact_url(token));
         remaining = &remaining[token_end..];
-        if token_end == remaining.len() {
-            break;
-        }
     }
     output.push_str(remaining);
     output.trim().to_owned()
@@ -96,7 +97,11 @@ fn run(root: &Path, args: &[&str]) -> io::Result<String> {
         .output()?;
     if !out.status.success() {
         let message = redact_credentials(&String::from_utf8_lossy(&out.stderr));
-        return Err(error(if message.is_empty() { "Git command failed".into() } else { message }));
+        return Err(error(if message.is_empty() {
+            "Git command failed".into()
+        } else {
+            message
+        }));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -335,7 +340,11 @@ pub fn set_remote(root: &Path, name: &str, url: &str) -> io::Result<()> {
     {
         return Err(error("Invalid remote name"));
     }
-    if url.len() > 2048 || url.chars().any(|character| character.is_control() || character.is_whitespace()) {
+    if url.len() > 2048
+        || url
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+    {
         return Err(error("Invalid remote URL"));
     }
     let valid_url = if let Some(rest) = url.strip_prefix("https://") {
@@ -474,6 +483,18 @@ mod tests {
         )
         .is_err());
         assert!(set_remote(&repo.0, "origin", "https://example.com/repo.git").is_ok());
+    }
+
+    #[test]
+    fn command_errors_redact_embedded_url_credentials() {
+        let message = redact_credentials(
+            "fatal: failed to fetch 'https://user:secret@example.com/repo.git'",
+        );
+        assert_eq!(
+            message,
+            "fatal: failed to fetch 'https://example.com/repo.git'"
+        );
+        assert!(!message.contains("secret"));
     }
 
     #[test]
