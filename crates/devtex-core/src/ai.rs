@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{path::Path, time::{Duration, Instant}};
+use std::{path::Path, str::FromStr, time::{Duration, Instant}};
 use zeroize::Zeroizing;
 
 const MAX_MESSAGES: usize = 20;
@@ -505,11 +505,15 @@ async fn run_request(settings_path: &Path, request: ChatRequest, test: bool) -> 
         }
     };
     let provider = preferences.ai_provider.as_str();
-    let model = preferences
-        .provider_models
-        .get(provider)
-        .map(String::as_str)
-        .unwrap_or(preferences.gemini_model.as_str());
+    let model = if provider == "gemini" {
+        preferences.gemini_model.as_str()
+    } else {
+        preferences
+            .provider_models
+            .get(provider)
+            .map(String::as_str)
+            .unwrap_or(preferences.gemini_model.as_str())
+    };
 
     let secret = match credentials::read_secret(provider) {
         Ok(value) => value,
