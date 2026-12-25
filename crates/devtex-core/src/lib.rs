@@ -179,6 +179,31 @@ mod tests {
         assert!(resolve_inside(&std::env::current_dir().unwrap(), "../outside").is_err());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_is_rejected() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!(
+            "devtex-dangling-root-{}",
+            std::process::id()
+        ));
+        let outside = std::env::temp_dir().join(format!(
+            "devtex-dangling-outside-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        symlink(outside.join("not-created"), root.join("dangling")).unwrap();
+
+        assert!(resolve_inside(&root, "dangling/escape.txt").is_err());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
+    }
+
     #[test]
     fn listing_is_shallow() {
         let root = std::env::temp_dir().join(format!(
