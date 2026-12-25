@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::{path::Path, time::{Duration, Instant}};
 use zeroize::Zeroizing;
 
 const MAX_MESSAGES: usize = 20;
@@ -234,7 +234,9 @@ fn build_body(
         }
         body
     } else {
-        let mut request_messages = Vec::with_capacity(messages.len() + usize::from(system.is_some()));
+        let mut request_messages = Vec::with_capacity(
+            messages.len() + if system.is_some() { 1 } else { 0 },
+        );
         if let Some(instruction) = system {
             request_messages.push(json!({ "role": "system", "content": instruction }));
         }
@@ -485,15 +487,20 @@ async fn request_with_retries(
     )
 }
 
-async fn run_request(request: ChatRequest, test: bool) -> AiResult {
+async fn run_request(settings_path: &Path, request: ChatRequest, test: bool) -> AiResult {
     let (messages, mode) = match validate_request(request) {
         Ok(value) => value,
         Err(message) => return AiResult::local_failure("request", message),
     };
 
-    let preferences = match settings::load_preferences_for_provider() {
+    let preferences = match settings::load_preferences(settings_path) {
         Ok(value) => value,
-        Err(message) => return AiResult::local_failure("request", message),
+        Err(error) => {
+            return AiResult::local_failure(
+                "request",
+                format!("Could not load AI provider settings: {error}"),
+            );
+        }
     };
     let provider = preferences.ai_provider.as_str();
     let model = preferences
@@ -523,12 +530,13 @@ async fn run_request(request: ChatRequest, test: bool) -> AiResult {
     }
 }
 
-pub async fn chat(request: ChatRequest) -> AiResult {
-    run_request(request, false).await
+pub async fn chat(settings_path: &Path, request: ChatRequest) -> AiResult {
+    run_request(settings_path, request, false).await
 }
 
-pub async fn test_connection() -> AiResult {
+pub async fn test_connection(settings_path: &Path) -> AiResult {
     run_request(
+        settings_path,
         ChatRequest {
             messages: vec![ChatMessage {
                 role: "user".into(),
