@@ -1,4 +1,7 @@
 name: Rust and Tauri validation
+concurrency:
+  group: rust-tauri-validation-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main, full-rust-edition-test]
