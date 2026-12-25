@@ -120,7 +120,7 @@ pub fn stage(root: &Path, paths: &[String], staged: bool) -> io::Result<()> {
         safe_paths.push(rel.to_string_lossy().into_owned());
     }
     let mut command = Command::new("git"); command.arg("-C").arg(&root);
-    if staged { command.args(["reset", "HEAD", "--"]); } else { command.args(["add", "--"]); }
+    if staged { command.args(["reset", "HEAD", "--"]); } else { command.args(["add", "-A", "--"]); }
     command.args(&safe_paths);
     let out = command.output()?;
     if !out.status.success() { return Err(error(String::from_utf8_lossy(&out.stderr).trim().to_owned())); }
@@ -133,12 +133,12 @@ pub fn commit(root: &Path, message: &str) -> io::Result<String> {
     run(&root, &["rev-parse", "HEAD"])
 }
 pub fn switch_branch(root: &Path, branch: &str) -> io::Result<()> {
-    if branch.is_empty() || branch.len() > 200 || branch.starts_with('-') || branch.contains(['\\n','\\r','\\0']) { return Err(error("Invalid branch name")); }
+    if branch.is_empty() || branch.len() > 200 || branch.starts_with('-') || branch.chars().any(|c| c == '\\n' || c == '\\r' || c == '\\0') { return Err(error("Invalid branch name")); }
     let root = require_repo(root)?;
     run(&root, &["switch", branch])?; Ok(())
 }
 pub fn set_remote(root: &Path, name: &str, url: &str) -> io::Result<()> {
-    if name.is_empty() || name.starts_with('-') || name.contains(['\\n','\\r','\\0']) { return Err(error("Invalid remote name")); }
+    if name.is_empty() || name.starts_with('-') || name.chars().any(|c| c == '\\n' || c == '\\r' || c == '\\0') { return Err(error("Invalid remote name")); }
     if !(url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@")) { return Err(error("Remote must use HTTPS or SSH")); }
     let root = require_repo(root)?;
     let exists = Command::new("git").arg("-C").arg(&root).args(["remote", "get-url", name]).output()?.status.success();
@@ -156,7 +156,7 @@ pub fn sync_action(root: &Path, action: &str) -> io::Result<()> {
     Ok(())
 }
 pub fn create_branch(root: &Path, branch: &str) -> io::Result<()> {
-    if branch.is_empty() || branch.len() > 200 || branch.starts_with('-') || branch.contains(['\\n','\\r','\\0']) { return Err(error("Invalid branch name")); }
+    if branch.is_empty() || branch.len() > 200 || branch.starts_with('-') || branch.chars().any(|c| c == '\\n' || c == '\\r' || c == '\\0') { return Err(error("Invalid branch name")); }
     let root = require_repo(root)?;
     run(&root, &["switch", "-c", branch])?; Ok(())
 }
