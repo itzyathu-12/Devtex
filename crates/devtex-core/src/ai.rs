@@ -368,21 +368,25 @@ async fn request_once(
         });
     }
 
-    let bytes = response.bytes().await.map_err(|_| ApiFailure {
+    let mut response = response;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ApiFailure {
         category: "network",
         message: "Could not read the AI provider response.".into(),
         retryable: true,
         http_status: None,
         retry_after: None,
-    })?;
-    if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-        return Err(ApiFailure {
-            category: "unknown",
-            message: "The AI provider response exceeded the response-size safety limit.".into(),
-            retryable: false,
-            http_status: Some(status.as_u16()),
-            retry_after: None,
-        });
+    })? {
+        if bytes.len().saturating_add(chunk.len()) as u64 > MAX_RESPONSE_BYTES {
+            return Err(ApiFailure {
+                category: "unknown",
+                message: "The AI provider response exceeded the response-size safety limit.".into(),
+                retryable: false,
+                http_status: Some(status.as_u16()),
+                retry_after: None,
+            });
+        }
+        bytes.extend_from_slice(&chunk);
     }
 
     let payload: Value = serde_json::from_slice(&bytes).map_err(|_| ApiFailure {
