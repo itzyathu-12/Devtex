@@ -1,3 +1,4 @@
+import './tauri-bridge'
 import { createClient } from '@supabase/supabase-js'
 import type { GitHubConnectionStatus, GitHubProfile, GitHubRepository } from '../../shared/github'
 import type {
@@ -129,11 +130,16 @@ function init(): void {
 }
 
 function showVersions(): void {
-  const versions = window.electron.process.versions
-
-  replaceText('.electron-version', `Electron v${versions.electron}`)
-  replaceText('.chrome-version', `Chromium v${versions.chrome}`)
-  replaceText('.node-version', `Node v${versions.node}`)
+  if (window.__TAURI__) {
+    replaceText('.electron-version', 'Tauri v2')
+    replaceText('.chrome-version', 'System WebView')
+    replaceText('.node-version', 'Rust')
+  } else {
+    const versions = window.electron.process.versions
+    replaceText('.electron-version', `Electron v${versions.electron}`)
+    replaceText('.chrome-version', `Chromium v${versions.chrome}`)
+    replaceText('.node-version', `Node v${versions.node}`)
+  }
 
   document.getElementById('footer-author-link')?.addEventListener('click', (event) => {
     event.preventDefault()
