@@ -1,4 +1,4 @@
-import './tauri-bridge'
+import '../tauri-bridge'
 import { createClient } from '@supabase/supabase-js'
 import type { GitHubConnectionStatus, GitHubProfile, GitHubRepository } from '../../shared/github'
 import type {
