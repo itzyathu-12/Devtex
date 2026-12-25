@@ -2,6 +2,7 @@
 
 pub mod git;
 pub mod credentials;
+pub mod ai;
 pub mod settings;
 
 use serde::Serialize;
