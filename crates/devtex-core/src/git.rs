@@ -240,7 +240,11 @@ pub fn stage(root: &Path, paths: &[String], unstage: bool) -> io::Result<()> {
     let output = command.output()?;
     if !output.status.success() {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(error(if message.is_empty() { "Git staging operation failed".into() } else { message }));
+        return Err(error(if message.is_empty() {
+            "Git staging operation failed".into()
+        } else {
+            message
+        }));
     }
     Ok(())
 }
@@ -348,7 +352,10 @@ mod tests {
     impl TestRepo {
         fn new() -> Self {
             let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let root = std::env::temp_dir().join(format!("devtex-git-test-{}-{unique}", std::process::id()));
+            let root = std::env::temp_dir().join(format!(
+                "devtex-git-test-{}-{unique}",
+                std::process::id()
+            ));
             fs::create_dir_all(&root).unwrap();
             let repo = Self(root);
             run(&repo.0, &["init", "-b", "main"]).unwrap();
@@ -385,8 +392,14 @@ mod tests {
         run(&repo.0, &["add", "--", "sample.txt"]).unwrap();
         fs::write(repo.0.join("sample.txt"), "third").unwrap();
         let state = status(&repo.0).unwrap();
-        assert!(state.changes.iter().any(|change| change.index_status != " " && change.path == "sample.txt"));
-        assert!(state.changes.iter().any(|change| change.worktree_status != " " && change.path == "sample.txt"));
+        assert!(state
+            .changes
+            .iter()
+            .any(|change| change.index_status != " " && change.path == "sample.txt"));
+        assert!(state
+            .changes
+            .iter()
+            .any(|change| change.worktree_status != " " && change.path == "sample.txt"));
     }
 
     #[test]
@@ -403,7 +416,12 @@ mod tests {
     fn remote_urls_reject_embedded_credentials_and_control_characters() {
         let repo = TestRepo::new();
         assert!(set_remote(&repo.0, "origin", "https://user:secret@example.com/repo.git").is_err());
-        assert!(set_remote(&repo.0, "origin", "https://example.com/repo.git\n--upload-pack=bad").is_err());
+        assert!(set_remote(
+            &repo.0,
+            "origin",
+            "https://example.com/repo.git\n--upload-pack=bad"
+        )
+        .is_err());
         assert!(set_remote(&repo.0, "origin", "https://example.com/repo.git").is_ok());
     }
 
