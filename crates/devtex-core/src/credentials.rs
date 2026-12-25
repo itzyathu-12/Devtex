@@ -9,8 +9,12 @@ pub enum CredentialState {
     Unreadable,
 }
 
+fn valid_provider(provider: &str) -> bool {
+    ["gemini", "groq", "openai", "github"].contains(&provider)
+}
+
 fn entry(provider: &str) -> Result<Entry, String> {
-    if !["gemini", "groq", "openai", "github"].contains(&provider) {
+    if !valid_provider(provider) {
         return Err("Unsupported credential provider.".into());
     }
     Entry::new(SERVICE_NAME, provider)
@@ -78,8 +82,11 @@ mod tests {
 
     #[test]
     fn only_known_providers_are_allowed() {
-        assert!(entry("gemini").is_err() || entry("gemini").is_ok());
-        assert!(entry("unknown-provider").is_err());
+        assert!(valid_provider("gemini"));
+        assert!(valid_provider("groq"));
+        assert!(valid_provider("openai"));
+        assert!(valid_provider("github"));
+        assert!(!valid_provider("unknown-provider"));
     }
 
     #[test]
