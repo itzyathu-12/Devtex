@@ -104,12 +104,19 @@ pub fn resolve_inside(root: &Path, relative: &str) -> std::io::Result<PathBuf> {
     let joined = root.join(candidate);
     let mut ancestor = joined.as_path();
 
-    while !ancestor.exists() {
-        ancestor = ancestor.parent().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid path")
-        })?;
+    loop {
+        match fs::symlink_metadata(ancestor) {
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                ancestor = ancestor.parent().ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid path")
+                })?;
+            }
+            Err(error) => return Err(error),
+        }
     }
 
+    // symlink_metadata detects dangling links too; canonicalize then resolves the target.
     let canonical = fs::canonicalize(ancestor)?;
     if !canonical.starts_with(&root) {
         return Err(std::io::Error::new(
