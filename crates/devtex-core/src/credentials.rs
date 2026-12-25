@@ -74,9 +74,6 @@ pub fn save_secret(provider: &str, value: String) -> Result<(), String> {
                 return Err("The existing credential is unreadable. Remove it before saving a replacement.".into());
             }
         }
-        Ok(_) => {
-            return Err("The existing credential is unreadable. Remove it before saving a replacement.".into());
-        }
         Err(KeyringError::NoEntry) => {}
         Err(_) => {
             return Err("The existing credential could not be verified. It was not changed.".into());
