@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/devtex-core", "crates/devtex-cli", "devtex-desktop/src-tauri", "Devtex-IDE/src-tauri"]
+members = [
+    "crates/devtex-core",
+    "crates/devtex-cli",
+    "apps/devtex-native",
+    "devtex-desktop/src-tauri",
+    "Devtex-IDE/src-tauri",
+]
 [workspace.package]
 version = "3.0.0"
 edition = "2021"
